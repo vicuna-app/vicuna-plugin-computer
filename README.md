@@ -25,14 +25,38 @@ Side panel **Computer** (Settings → Plugins → Computer chip, or the side pan
 computer and watch it at about 1 frame per second (640x400 JPEG). Plugin panels have no network
 access, so frames travel through the plugin's own storage: while the panel is visible it
 refreshes a `watch` key, and a session with Computer connected captures that screen and writes
-the frame. No frames are captured while nobody watches. View-only for now.
+the frame. No frames are captured while nobody watches.
+
+## Open it in a browser
+
+Under the live view there is **Open in browser** with the password and a **Copy** button: it
+opens the same screen in your own browser, at full frame rate and with your mouse and keyboard
+(noVNC), which is what pages that fight automation need — a Cloudflare check, a sign-in, a
+captcha. The agent gets the same link from the `share_computer` tool.
+
+A panel cannot run commands or open tabs (it is a sandboxed opaque-origin iframe), so the panel
+asks the app through the bridge (`open`, `copy` — see `pluginBridge.ts`) and the plugin backend
+starts the stack. While the panel is watching a running computer:
+
+- `x11vnc` serves its display on `127.0.0.1:59xx` with a per-computer password kept in
+  `~/vicuna/computers/<name>/home/.vnc/password` (mode 600);
+- `websockify` serves noVNC's web root on `127.0.0.1:60xx`;
+- `tailscale serve --bg --https=60xx` publishes it on your tailnet only, so the link is
+  `https://<machine>.<tailnet>.ts.net:60xx/vnc.html`.
+
+Both ports are derived from the display number, so Computer A (display :100) uses 5900/6080.
+Needs `x11vnc` and `novnc` (`websockify`) installed on the host, and `tailscale` (found on
+`PATH`, at `/run/host/opt/tailscale/tailscale`, or in `$VICUNA_TAILSCALE`). Nothing is exposed to
+the LAN, and the VNC server keeps asking for the password — but anyone you give the link and
+password can drive that computer, so treat the password like a session.
 
 ## Tools
 
 `computers`, `create_computer`, `rename_computer`, `delete_computer`, `use_computer`,
-`release_computer`, `stop_computer`, `launch`, `screenshot`, `click`, `move_mouse`, `drag`,
-`scroll`, `type_text`, `key` (xdotool-style combos such as `ctrl+s`), `windows`,
-`focus_window`, `move_window`, `close_window`. Actions take `screenshot_after: true` to return the result.
+`release_computer`, `stop_computer`, `launch`, `screenshot`, `share_computer`, `click`,
+`move_mouse`, `drag`, `scroll`, `type_text`, `key` (xdotool-style combos such as `ctrl+s`),
+`windows`, `focus_window`, `move_window`, `close_window`. Actions take `screenshot_after: true`
+to return the result.
 
 ## Notes and limits
 
