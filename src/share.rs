@@ -54,11 +54,21 @@ fn run(dir: PathBuf) {
                     last = Some((slug.clone(), t));
                     let mut updates = serde_json::Map::new();
                     match ensure(&slug, display) {
-                        Ok((url, password)) => {
-                            updates.insert(
-                                "share".into(),
-                                json!({"computer": slug, "name": name, "at": t, "url": url, "password": password}),
-                            );
+                        Ok(share) => {
+                            let mut v = json!({
+                                "computer": slug,
+                                "name": name,
+                                "at": t,
+                                "url": share.local,
+                                "password": share.password,
+                            });
+                            if let Some(url) = share.tailnet {
+                                v["tailnet"] = json!(url);
+                            }
+                            if let Some(e) = share.tailnet_error {
+                                v["tailnetError"] = json!(e);
+                            }
+                            updates.insert("share".into(), v);
                         }
                         Err(e) => {
                             // A working link from an earlier attempt is still
@@ -82,8 +92,20 @@ fn run(dir: PathBuf) {
     }
 }
 
-/// Bring the stack up for one computer; returns (browser URL, VNC password).
-pub fn ensure(slug: &str, display: u32) -> Result<(String, String), String> {
+/// What a panel needs to reach one computer's screen. `local` is correct on
+/// this machine and for Vicuna's own browser tab (which runs here); `tailnet`
+/// is what a browser on another device needs.
+pub struct Share {
+    pub local: String,
+    pub tailnet: Option<String>,
+    pub tailnet_error: Option<String>,
+    pub password: String,
+}
+
+/// Bring the stack up for one computer. Fails only when the screen itself
+/// can't be shared (x11vnc/noVNC); a missing tailscale just leaves `tailnet`
+/// empty, so the built-in browser and local use still work.
+pub fn ensure(slug: &str, display: u32) -> Result<Share, String> {
     let home = crate::display::home_dir(slug);
     let vnc = home.join(".vnc");
     fs::create_dir_all(&vnc).map_err(|e| format!("create {}: {e}", vnc.display()))?;
@@ -97,8 +119,16 @@ pub fn ensure(slug: &str, display: u32) -> Result<(String, String), String> {
     }
     x11vnc(display, rfb, &vnc, &password.0, &home)?;
     novnc(web, rfb, &vnc, &home)?;
-    let url = tailscale_share(web)?;
-    Ok((url, password.0))
+    let (tailnet, tailnet_error) = match tailscale_share(web) {
+        Ok(url) => (Some(url), None),
+        Err(e) => (None, Some(e)),
+    };
+    Ok(Share {
+        local: format!("http://127.0.0.1:{web}/vnc.html?autoconnect=1&resize=scale"),
+        tailnet,
+        tailnet_error,
+        password: password.0,
+    })
 }
 
 fn rfb_port(display: u32) -> u16 {

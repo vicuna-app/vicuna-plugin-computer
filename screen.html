@@ -39,6 +39,7 @@
 <div class="meta"><span id="who"></span><span id="age"></span></div>
 <div class="share" id="share" hidden>
   <button id="open" class="btn primary" type="button">Open in browser</button>
+  <button id="browse" class="btn" type="button" title="Runs on this host and is streamed here — works from a phone or another computer">Open in Vicuna's browser</button>
   <span class="pw">password <code id="pw">—</code></span>
   <button id="copy" class="btn" type="button">Copy</button>
   <span class="note" id="note"></span>
@@ -112,15 +113,25 @@
     return s < 2 ? "live" : s < 60 ? `updated ${s}s ago` : `updated ${Math.round(s / 60)}m ago`;
   }
   const sharedNow = () => (share && share.computer === currentSlug() ? share : null);
+  // Vicuna binds loopback, so a loopback origin means this browser is on the
+  // machine the computer runs on: 127.0.0.1 is then the right address. Any
+  // other origin may be a remote client, where 127.0.0.1 is the client itself.
+  const onHost = () => ["127.0.0.1", "localhost", "::1", "[::1]"].includes(location.hostname);
+  const openTarget = (s) => (onHost() || !s.tailnet ? s.url : s.tailnet);
   function setNote(msg) { note = msg; noteAt = Date.now(); $("note").textContent = msg; }
   function renderShare() {
     const row = $("share"), link = $("link"), s = sharedNow();
     row.hidden = !(s && (s.url || s.error));
     link.hidden = !(s && s.url);
     $("open").disabled = !(s && s.url);
+    $("browse").disabled = !(s && s.url);
     $("pw").textContent = (s && s.password) || "—";
-    link.textContent = (s && s.url) || "";
-    $("note").textContent = note && Date.now() - noteAt < 4000 ? note : ((s && s.error) || "");
+    link.textContent = s && s.url ? openTarget(s) : "";
+    let hint = (s && s.error) || "";
+    if (!hint && s && s.url && !onHost() && !s.tailnet) {
+      hint = "This host is not on a tailnet — use Open in Vicuna's browser.";
+    }
+    $("note").textContent = note && Date.now() - noteAt < 4000 ? note : hint;
   }
   function render() {
     renderPicker();
@@ -163,8 +174,15 @@
     const s = sharedNow();
     if (!s || !s.url) return;
     let ok = false;
-    try { ok = await call("open", { url: s.url }, 4000); } catch { ok = false; }
+    try { ok = await call("open", { url: openTarget(s) }, 4000); } catch { ok = false; }
     setNote(ok ? "" : "No tab opened — copy the link below and open it yourself.");
+  });
+  $("browse").addEventListener("click", async () => {
+    const s = sharedNow();
+    if (!s || !s.url) return;
+    let ok = false;
+    try { ok = await call("browse", { url: s.url }, 6000); } catch { ok = false; }
+    setNote(ok ? "" : "This Vicuna build cannot open its own browser tab yet.");
   });
   $("copy").addEventListener("click", async () => {
     const s = sharedNow();
