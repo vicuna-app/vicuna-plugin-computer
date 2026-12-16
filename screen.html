@@ -24,7 +24,8 @@
   .btn:hover:not(:disabled) { background: var(--hover, rgba(127,127,127,.14)); }
   .btn.primary { background: var(--accent, #3574d4); border-color: var(--accent, #3574d4); color: var(--accent-fg, #fff); font-weight: 600; }
   .btn:disabled { opacity: .5; cursor: default; }
-  .pw { color: var(--text-dim, #777); font-size: 12px; }
+  .pw { color: var(--text-dim, #777); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .pw .btn { font-size: 13px; color: var(--text, inherit); }
   .pw code { -webkit-user-select: all; user-select: all; }
   .note { color: var(--text-dim, #777); font-size: 12px; }
   .link { color: var(--text-dim, #777); font-size: 11px; padding: 0 10px 8px; word-break: break-all; }
@@ -40,8 +41,7 @@
 <div class="share" id="share" hidden>
   <button id="open" class="btn primary" type="button">Open in browser</button>
   <button id="browse" class="btn" type="button" title="Runs on this host and is streamed here — works from a phone or another computer">Open in Vicuna's browser</button>
-  <span class="pw">password <code id="pw">—</code></span>
-  <button id="copy" class="btn" type="button">Copy</button>
+  <span class="pw">password <code id="pw">—</code> <button id="copy" class="btn" type="button">Copy</button></span>
   <span class="note" id="note"></span>
 </div>
 <div class="link" id="link" hidden></div>
