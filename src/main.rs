@@ -90,7 +90,7 @@ fn tools() -> Vec<Value> {
         tool("use_computer", "Start driving a computer (starts its screen if needed). One session at a time; take_over only after asking the user.", json!({"session_id": sid, "computer": {"type": "string"}, "take_over": {"type": "boolean"}}), &["session_id", "computer"]),
         tool("release_computer", "Stop driving your computer so other sessions can use it. Its screen and apps keep running.", json!({"session_id": sid}), &["session_id"]),
         tool("stop_computer", "Shut down your computer's screen and every app on it (home folder kept). The next use starts it fresh.", json!({"session_id": sid, "computer": comp}), &["session_id"]),
-        tool("launch", "Start a GUI app (or any shell command) on your computer, e.g. \"gnome-calculator\" or \"code .\". Runs with that computer's home folder.", json!({"session_id": sid, "computer": comp, "command": {"type": "string"}, "cwd": {"type": "string", "description": "Working directory (default: the computer's home)."}, "wait_ms": int("Wait before returning, default 1500."), "screenshot_after": shot}), &["session_id", "command"]),
+        tool("launch", "Start a GUI app (or any shell command) on your computer, e.g. \"gnome-calculator\" or \"code .\". Runs with that computer's home folder.", json!({"session_id": sid, "computer": comp, "command": {"type": "string"}, "cwd": {"type": "string", "description": "Working directory (default: the computer's home)."}, "wait_ms": int("Wait before returning, default 3000. Apps can take several seconds to draw their first frame; take another screenshot if it looks blank."), "screenshot_after": shot}), &["session_id", "command"]),
         tool("screenshot", "Screenshot of your computer's whole 1280x800 screen.", json!({"session_id": sid, "computer": comp}), &["session_id"]),
         tool("click", "Click at screen coordinates.", json!({"session_id": sid, "computer": comp, "x": int("x"), "y": int("y"), "button": {"type": "string", "enum": ["left", "middle", "right"]}, "double": {"type": "boolean"}, "screenshot_after": shot}), &["session_id", "x", "y"]),
         tool("move_mouse", "Move the pointer (hover).", json!({"session_id": sid, "computer": comp, "x": int("x"), "y": int("y"), "screenshot_after": shot}), &["session_id", "x", "y"]),
@@ -100,6 +100,7 @@ fn tools() -> Vec<Value> {
         tool("key", "Press keys, xdotool style: \"Return\", \"ctrl+s\", \"ctrl+shift+t\", \"alt+F4\". Several combos separated by spaces run in order.", json!({"session_id": sid, "computer": comp, "keys": {"type": "string"}, "screenshot_after": shot}), &["session_id", "keys"]),
         tool("windows", "List visible windows with id, title and geometry.", json!({"session_id": sid, "computer": comp}), &["session_id"]),
         tool("focus_window", "Raise a window and give it keyboard focus.", json!({"session_id": sid, "computer": comp, "id": {"type": "string", "description": "Window id from windows, e.g. 0x400007"}, "screenshot_after": shot}), &["session_id", "id"]),
+        tool("move_window", "Move and/or resize a window (there is no window manager, so this is the only way). Use it when part of a window is off screen, e.g. x: 0, y: 0, width: 1280, height: 800.", json!({"session_id": sid, "computer": comp, "id": {"type": "string"}, "x": int("left edge"), "y": int("top edge"), "width": int("width"), "height": int("height"), "screenshot_after": shot}), &["session_id", "id"]),
         tool("close_window", "Close a window (politely if it supports it, else kill its app).", json!({"session_id": sid, "computer": comp, "id": {"type": "string"}}), &["session_id", "id"]),
     ]
 }
@@ -268,7 +269,7 @@ fn image(png: &[u8]) -> Value {
 }
 
 fn action(name: &str, a: &Value) -> Result<Value, String> {
-    let known = ["launch", "screenshot", "click", "move_mouse", "drag", "scroll", "type_text", "key", "windows", "focus_window", "close_window"];
+    let known = ["launch", "screenshot", "click", "move_mouse", "drag", "scroll", "type_text", "key", "windows", "focus_window", "move_window", "close_window"];
     if !known.contains(&name) {
         return Err(format!("unknown tool {name}"));
     }
@@ -290,7 +291,7 @@ fn action(name: &str, a: &Value) -> Result<Value, String> {
             }
             let mut child = c.spawn().map_err(|e| format!("launch failed: {e}"))?;
             let pid = child.id();
-            let wait = a.get("wait_ms").and_then(Value::as_u64).unwrap_or(1500).min(30000);
+            let wait = a.get("wait_ms").and_then(Value::as_u64).unwrap_or(3000).min(60000);
             std::thread::sleep(Duration::from_millis(wait));
             let status = child.try_wait().ok().flatten();
             std::thread::spawn(move || {
@@ -356,10 +357,20 @@ fn action(name: &str, a: &Value) -> Result<Value, String> {
                         "No windows open.".into()
                     } else {
                         ws.iter()
-                            .map(|w| format!("0x{:x}  {:?}  at ({}, {}) size {}x{}", w.id, if w.title.is_empty() { "(untitled)" } else { &w.title }, w.x, w.y, w.w, w.h))
+                            .map(|w| {
+                                let off = w.x < 0 || w.y < 0 || w.x as i32 + w.w as i32 > scr.width as i32 || w.y as i32 + w.h as i32 > scr.height as i32;
+                                format!("0x{:x}  {:?}  at ({}, {}) size {}x{}{}", w.id, if w.title.is_empty() { "(untitled)" } else { &w.title }, w.x, w.y, w.w, w.h, if off { "  [partly off screen: use move_window]" } else { "" })
+                            })
                             .collect::<Vec<_>>()
                             .join("\n")
                     }
+                }
+                "move_window" => {
+                    let raw = s(a, "id").ok_or("id is required")?;
+                    let id = u32::from_str_radix(raw.trim_start_matches("0x"), 16).map_err(|_| format!("bad window id {raw}"))?;
+                    let g = |k: &str| a.get(k).and_then(Value::as_i64);
+                    scr.place(id, g("x").map(|v| v as i32), g("y").map(|v| v as i32), g("width").map(|v| v.max(0) as u32), g("height").map(|v| v.max(0) as u32))?;
+                    format!("Moved/resized {raw}.")
                 }
                 "focus_window" | "close_window" => {
                     let raw = s(a, "id").ok_or("id is required")?;

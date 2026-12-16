@@ -258,6 +258,33 @@ impl Screen {
         self.flush()
     }
 
+    /// Move and/or resize a top-level window (works without a window manager).
+    pub fn place(&self, w: Window, x: Option<i32>, y: Option<i32>, width: Option<u32>, height: Option<u32>) -> Result<(), String> {
+        let mut aux = ConfigureWindowAux::new();
+        if let Some(v) = x {
+            aux = aux.x(v);
+        }
+        if let Some(v) = y {
+            aux = aux.y(v);
+        }
+        if let Some(v) = width {
+            aux = aux.width(v.max(50));
+        }
+        if let Some(v) = height {
+            aux = aux.height(v.max(50));
+        }
+        self.conn.configure_window(w, &aux).map_err(e)?;
+        self.flush()
+    }
+
+    fn is_mapped(&self, w: Window) -> bool {
+        self.conn
+            .get_window_attributes(w)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .is_some_and(|a| a.map_state == MapState::VIEWABLE)
+    }
+
     pub fn close(&self, w: Window) -> Result<&'static str, String> {
         let protocols = self.atom("WM_PROTOCOLS")?;
         let delete = self.atom("WM_DELETE_WINDOW")?;
@@ -273,7 +300,16 @@ impl Screen {
             let ev = ClientMessageEvent::new(32, w, protocols, [delete, x11rb::CURRENT_TIME, 0, 0, 0]);
             self.conn.send_event(false, w, EventMask::NO_EVENT, ev).map_err(e)?;
             self.flush()?;
-            Ok("asked the window to close")
+            // Apps may ignore the request (or keep running in the background); give them a moment.
+            for _ in 0..15 {
+                sleep(Duration::from_millis(100));
+                if !self.is_mapped(w) {
+                    return Ok("closed");
+                }
+            }
+            self.conn.kill_client(w).map_err(e)?;
+            self.flush()?;
+            Ok("ignored the close request, so its app was killed")
         } else {
             self.conn.kill_client(w).map_err(e)?;
             self.flush()?;
