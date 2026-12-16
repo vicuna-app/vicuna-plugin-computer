@@ -28,7 +28,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build bundled Xvfb (Alpine, native arch)
-        run: docker run --rm -v "$PWD/xvfb:/out" alpine:3.21 sh /out/build-xvfb.sh
+        # Pull anonymously from Google's Docker Hub mirror first: Docker Hub
+        # rejects shared-runner IPs at times (unauthorized / toomanyrequests).
+        run: |
+          img=
+          for src in mirror.gcr.io/library/alpine:3.21 public.ecr.aws/docker/library/alpine:3.21 alpine:3.21; do
+            for try in 1 2; do
+              if docker pull -q "$src"; then img=$src; break 2; fi
+              sleep 10
+            done
+          done
+          [ -n "$img" ] || { echo "::error::could not pull alpine:3.21 from any registry"; exit 1; }
+          docker run --rm -v "$PWD/xvfb:/out" "$img" sh /out/build-xvfb.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
