@@ -18,6 +18,16 @@
   img { width: 100%; height: auto; max-height: 100%; object-fit: contain; border: 1px solid var(--border, #ddd);
     border-radius: 6px; background: #000; display: none; }
   .empty { color: var(--text-dim, #777); text-align: center; margin-top: 40px; padding: 0 16px; }
+  .share { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 10px 8px; }
+  .btn { font: inherit; color: inherit; background: var(--card, transparent); border: 1px solid var(--border-2, #ccc);
+    border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+  .btn:hover:not(:disabled) { background: var(--hover, rgba(127,127,127,.14)); }
+  .btn.primary { background: var(--accent, #3574d4); border-color: var(--accent, #3574d4); color: var(--accent-fg, #fff); font-weight: 600; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .pw { color: var(--text-dim, #777); font-size: 12px; }
+  .pw code { -webkit-user-select: all; user-select: all; }
+  .note { color: var(--text-dim, #777); font-size: 12px; }
+  .link { color: var(--text-dim, #777); font-size: 11px; padding: 0 10px 8px; word-break: break-all; }
   code { background: var(--code-inline, rgba(127,127,127,.15)); padding: 1px 4px; border-radius: 4px; }
 </style>
 </head>
@@ -27,6 +37,13 @@
   <select id="pick" aria-label="Computer"></select>
 </header>
 <div class="meta"><span id="who"></span><span id="age"></span></div>
+<div class="share" id="share" hidden>
+  <button id="open" class="btn primary" type="button">Open in browser</button>
+  <span class="pw">password <code id="pw">—</code></span>
+  <button id="copy" class="btn" type="button">Copy</button>
+  <span class="note" id="note"></span>
+</div>
+<div class="link" id="link" hidden></div>
 <main>
   <img id="screen" alt="Live view of the selected computer">
   <div class="empty" id="empty">Loading…</div>
@@ -36,12 +53,12 @@
   const $ = (id) => document.getElementById(id);
   let seq = 0;
   const waiting = new Map();
-  function call(method, params) {
+  function call(method, params, timeoutMs) {
     const id = ++seq;
     parent.postMessage({ vicuna: 1, id, method, params: params || {} }, "*");
     return new Promise((resolve, reject) => {
       waiting.set(id, { resolve, reject });
-      setTimeout(() => { if (waiting.delete(id)) reject(new Error("timeout")); }, 10000);
+      setTimeout(() => { if (waiting.delete(id)) reject(new Error("timeout")); }, timeoutMs || 10000);
     });
   }
   function applyTheme(t) {
@@ -63,6 +80,9 @@
   let computers = [];
   let chosen = null;           // slug the user picked (null = first running)
   let frame = null;
+  let share = null;            // {url, password, error?} the plugin backend publishes
+  let note = "";               // transient message under the share row
+  let noteAt = 0;
   const visible = () => window.innerWidth > 0 && window.innerHeight > 0 && document.visibilityState !== "hidden";
 
   function currentSlug() {
@@ -91,8 +111,20 @@
     const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
     return s < 2 ? "live" : s < 60 ? `updated ${s}s ago` : `updated ${Math.round(s / 60)}m ago`;
   }
+  const sharedNow = () => (share && share.computer === currentSlug() ? share : null);
+  function setNote(msg) { note = msg; noteAt = Date.now(); $("note").textContent = msg; }
+  function renderShare() {
+    const row = $("share"), link = $("link"), s = sharedNow();
+    row.hidden = !(s && (s.url || s.error));
+    link.hidden = !(s && s.url);
+    $("open").disabled = !(s && s.url);
+    $("pw").textContent = (s && s.password) || "—";
+    link.textContent = (s && s.url) || "";
+    $("note").textContent = note && Date.now() - noteAt < 4000 ? note : ((s && s.error) || "");
+  }
   function render() {
     renderPicker();
+    renderShare();
     const slug = currentSlug();
     const c = computers.find((x) => x.slug === slug);
     const img = $("screen"), empty = $("empty"), dot = $("dot");
@@ -125,7 +157,31 @@
     empty.style.display = "none";
   }
 
-  $("pick").addEventListener("change", (e) => { chosen = e.target.value; frame = null; watch(); render(); });
+  $("pick").addEventListener("change", (e) => { chosen = e.target.value; frame = null; share = null; watch(); render(); });
+
+  $("open").addEventListener("click", async () => {
+    const s = sharedNow();
+    if (!s || !s.url) return;
+    let ok = false;
+    try { ok = await call("open", { url: s.url }, 4000); } catch { ok = false; }
+    setNote(ok ? "" : "No tab opened — copy the link below and open it yourself.");
+  });
+  $("copy").addEventListener("click", async () => {
+    const s = sharedNow();
+    if (!s || !s.password) return;
+    let ok = false;
+    try { ok = await call("copy", { text: s.password }, 4000); } catch { ok = false; }
+    if (!ok) { try { await navigator.clipboard.writeText(s.password); ok = true; } catch {} }
+    if (!ok) {
+      const ta = document.createElement("textarea");
+      ta.value = s.password; ta.setAttribute("readonly", "");
+      ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { ok = document.execCommand("copy"); } catch {}
+      ta.remove();
+    }
+    setNote(ok ? "Copied" : "Copy failed — select the password instead");
+  });
 
   async function watch() {
     if (!visible()) return;
@@ -134,9 +190,14 @@
   async function poll() {
     if (visible()) {
       try {
-        const [list, f] = await Promise.all([call("storage.get", { key: "computers" }), call("storage.get", { key: "frame" })]);
+        const [list, f, sh] = await Promise.all([
+          call("storage.get", { key: "computers" }),
+          call("storage.get", { key: "frame" }),
+          call("storage.get", { key: "share" })
+        ]);
         computers = Array.isArray(list) ? list : [];
         frame = f && typeof f === "object" ? f : null;
+        share = sh && typeof sh === "object" && !Array.isArray(sh) ? sh : null;
       } catch {}
       render();
     }

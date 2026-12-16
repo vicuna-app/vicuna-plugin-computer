@@ -20,11 +20,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const MAX_VALUE: usize = 60 * 1024;
 const MAX_STORE: usize = 1000 * 1024;
 /// A watch older than this means nobody is looking.
-const WATCH_TTL_MS: u64 = 15_000;
+pub(crate) const WATCH_TTL_MS: u64 = 15_000;
 pub const FRAME_W: usize = 640;
 pub const FRAME_H: usize = 400;
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
@@ -111,7 +111,7 @@ fn run(dir: PathBuf) {
     }
 }
 
-fn read_store(dir: &std::path::Path) -> Map<String, Value> {
+pub(crate) fn read_store(dir: &std::path::Path) -> Map<String, Value> {
     fs::read(dir.join("data.json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -119,7 +119,7 @@ fn read_store(dir: &std::path::Path) -> Map<String, Value> {
 }
 
 /// Read-modify-write with an atomic rename, like Vicuna's own storage writes.
-fn write_store(dir: &std::path::Path, updates: Map<String, Value>) -> Result<(), String> {
+pub(crate) fn write_store(dir: &std::path::Path, updates: Map<String, Value>) -> Result<(), String> {
     let mut store = read_store(dir);
     for (k, v) in updates {
         store.insert(k, v);
@@ -155,7 +155,7 @@ fn computers_list() -> Value {
 
 /// (slug, name, display) of a running computer; the first running one when
 /// the watch names none.
-fn resolve(q: &str) -> Option<(String, String, u32)> {
+pub(crate) fn resolve(q: &str) -> Option<(String, String, u32)> {
     let l = state::Locked::open().ok()?;
     let pick = if q.is_empty() { None } else { l.find(q) };
     let candidates: Vec<(&String, &state::Computer)> = match &pick {

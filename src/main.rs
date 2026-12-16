@@ -4,6 +4,7 @@
 
 mod display;
 mod frames;
+mod share;
 mod state;
 mod x;
 
@@ -44,6 +45,7 @@ fn main() {
 
 fn mcp_loop() {
     frames::spawn();
+    share::spawn();
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -94,6 +96,7 @@ fn tools() -> Vec<Value> {
         tool("stop_computer", "Shut down your computer's screen and every app on it (home folder kept). The next use starts it fresh.", json!({"session_id": sid, "computer": comp}), &["session_id"]),
         tool("launch", "Start a GUI app (or any shell command) on your computer, e.g. \"gnome-calculator\" or \"code .\". Runs with that computer's home folder.", json!({"session_id": sid, "computer": comp, "command": {"type": "string"}, "cwd": {"type": "string", "description": "Working directory (default: the computer's home)."}, "wait_ms": int("Wait before returning, default 3000. Apps can take several seconds to draw their first frame; take another screenshot if it looks blank."), "screenshot_after": shot}), &["session_id", "command"]),
         tool("screenshot", "Screenshot of your computer's whole 1280x800 screen.", json!({"session_id": sid, "computer": comp}), &["session_id"]),
+        tool("share_computer", "Put this computer's screen in the user's browser: returns a tailnet link and the password they type there (x11vnc + noVNC, started on demand). Use when a page needs a real browser — a sign-in, a captcha — or when the user wants to click around themselves.", json!({"session_id": sid, "computer": comp}), &["session_id"]),
         tool("click", "Click at screen coordinates.", json!({"session_id": sid, "computer": comp, "x": int("x"), "y": int("y"), "button": {"type": "string", "enum": ["left", "middle", "right"]}, "double": {"type": "boolean"}, "screenshot_after": shot}), &["session_id", "x", "y"]),
         tool("move_mouse", "Move the pointer (hover).", json!({"session_id": sid, "computer": comp, "x": int("x"), "y": int("y"), "screenshot_after": shot}), &["session_id", "x", "y"]),
         tool("drag", "Drag with the left button from one point to another.", json!({"session_id": sid, "computer": comp, "from_x": int("start x"), "from_y": int("start y"), "to_x": int("end x"), "to_y": int("end y"), "screenshot_after": shot}), &["session_id", "from_x", "from_y", "to_x", "to_y"]),
@@ -194,6 +197,25 @@ fn dispatch(name: &str, a: &Value) -> Result<Value, String> {
             let n = c.name.clone();
             l.save()?;
             Ok(text(format!("Released {n}. Its screen and apps keep running.")))
+        }
+        "share_computer" => {
+            let session = s(a, "session_id").ok_or("session_id is required")?;
+            let (slug, name, display, pid) = {
+                let l = Locked::open()?;
+                let slug = match s(a, "computer") {
+                    Some(q) => l.find(q).ok_or("no such computer")?,
+                    None => l.held_by(session).ok_or("This session holds no computer; pass `computer`.")?,
+                };
+                let c = l.reg.computers.get(&slug).ok_or("no such computer")?.clone();
+                (slug, c.name, c.display, c.pid)
+            };
+            if !display::running(display, pid) {
+                return Err(format!("{name} is not running yet. Use it once (a screenshot or launch) before sharing it."));
+            }
+            let (url, password) = share::ensure(&slug, display)?;
+            Ok(text(format!(
+                "{name} is in the browser at {url}\nPassword: {password}\nTailnet only, password-protected: the link does not work from the LAN."
+            )))
         }
         "stop_computer" => {
             let session = s(a, "session_id").ok_or("session_id is required")?;
