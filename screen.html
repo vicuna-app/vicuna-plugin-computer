@@ -22,12 +22,14 @@
   .btn { font: inherit; color: inherit; background: var(--card, transparent); border: 1px solid var(--border-2, #ccc);
     border-radius: 6px; padding: 3px 9px; cursor: pointer; }
   .btn:hover:not(:disabled) { background: var(--hover, rgba(127,127,127,.14)); }
+  .btn.primary:hover:not(:disabled) { background: var(--accent, #3574d4); filter: brightness(1.12); }
   .btn.primary { background: var(--accent, #3574d4); border-color: var(--accent, #3574d4); color: var(--accent-fg, #fff); font-weight: 600; }
   .btn:disabled { opacity: .5; cursor: default; }
   .pw { color: var(--text-dim, #777); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
   .pw .btn { font-size: 13px; color: var(--text, inherit); }
   .pw code { -webkit-user-select: all; user-select: all; }
   .note { color: var(--text-dim, #777); font-size: 12px; }
+  .note:empty { display: none; }
   .link { color: var(--text-dim, #777); font-size: 11px; padding: 0 10px 8px; word-break: break-all; }
   code { background: var(--code-inline, rgba(127,127,127,.15)); padding: 1px 4px; border-radius: 4px; }
 </style>
@@ -198,7 +200,12 @@
       try { ok = document.execCommand("copy"); } catch {}
       ta.remove();
     }
-    setNote(ok ? "Copied" : "Copy failed — select the password instead");
+    if (!ok) { setNote("Copy failed — select the password instead"); return; }
+    const b = $("copy");
+    b.style.minWidth = b.offsetWidth + "px";   // keep the row from shifting
+    b.textContent = "Copied";
+    clearTimeout(b._t);
+    b._t = setTimeout(() => { b.textContent = "Copy"; b.style.minWidth = ""; }, 1200);
   });
 
   async function watch() {
