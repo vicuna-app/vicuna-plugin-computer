@@ -29,10 +29,17 @@ the frame. No frames are captured while nobody watches.
 
 ## Open it in a browser
 
-Under the live view there is **Open in browser** with the password and a **Copy** button: it
-opens the same screen in your own browser, at full frame rate and with your mouse and keyboard
-(noVNC), which is what pages that fight automation need — a Cloudflare check, a sign-in, a
-captcha. The agent gets the same link from the `share_computer` tool.
+Under the live view there is **Open in browser**, **Open in Vicuna's browser**, the password and
+**Copy**: the same screen at full frame rate with your mouse and keyboard (noVNC), which is what
+pages that fight automation need — a Cloudflare check, a sign-in, a captcha. The agent gets the
+same links from the `share_computer` tool.
+
+- **Open in browser** uses `127.0.0.1` when Vicuna itself is open on this machine, and the
+  tailnet link otherwise (a `127.0.0.1` tab on a phone would dial the phone).
+- **Open in Vicuna's browser** opens the loopback link in the side panel's Browser tab. That tab
+  is rendered by `lb` on this host and streamed to whatever client you are on, so it works from
+  another device with no tailscale at all — at the cost of a narrower view and one more hop of
+  encoding. Only loopback URLs are accepted, so a plugin cannot point it at the internet.
 
 A panel cannot run commands or open tabs (it is a sandboxed opaque-origin iframe), so the panel
 asks the app through the bridge (`open`, `copy` — see `pluginBridge.ts`) and the plugin backend
@@ -45,10 +52,11 @@ starts the stack. While the panel is watching a running computer:
   `https://<machine>.<tailnet>.ts.net:60xx/vnc.html`.
 
 Both ports are derived from the display number, so Computer A (display :100) uses 5900/6080.
-Needs `x11vnc` and `novnc` (`websockify`) installed on the host, and `tailscale` (found on
-`PATH`, at `/run/host/opt/tailscale/tailscale`, or in `$VICUNA_TAILSCALE`). Nothing is exposed to
-the LAN, and the VNC server keeps asking for the password — but anyone you give the link and
-password can drive that computer, so treat the password like a session.
+Needs `x11vnc` and `novnc` (`websockify`) installed on the host; `tailscale` is optional (found on
+`PATH`, at `/run/host/opt/tailscale/tailscale`, or in `$VICUNA_TAILSCALE`) and only adds the
+tailnet link — without it the loopback link and Vicuna's own browser tab still work. Nothing is
+exposed to the LAN, and the VNC server keeps asking for the password — but anyone you give the
+link and password can drive that computer, so treat the password like a session.
 
 ## Tools
 

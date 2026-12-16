@@ -1,7 +1,7 @@
 {
   "id": "computer",
   "name": "Computer",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Named Linux computers (virtual screens) the agent can open GUI apps on, click, type and screenshot, with a live view in the side panel and a button that opens the same screen in your browser (noVNC over your tailnet, password-protected). Each computer keeps its own home folder across sessions. Linux only; Xvfb is bundled.",
   "author": "anslwy",
   "icon": "computer.svg",
