@@ -41,6 +41,25 @@ impl Screen {
         self.conn.sync().map_err(e)
     }
 
+    /// Raw RGB of the whole screen: (width, height, bytes).
+    pub fn rgb(&self) -> Result<(usize, usize, Vec<u8>), String> {
+        let img = self
+            .conn
+            .get_image(ImageFormat::Z_PIXMAP, self.root, 0, 0, self.width, self.height, !0)
+            .map_err(e)?
+            .reply()
+            .map_err(e)?;
+        let (w, h) = (self.width as usize, self.height as usize);
+        if img.data.len() / (w * h).max(1) != 4 {
+            return Err("unsupported pixel format".into());
+        }
+        let mut rgb = Vec::with_capacity(w * h * 3);
+        for px in img.data.chunks_exact(4) {
+            rgb.extend_from_slice(&[px[2], px[1], px[0]]);
+        }
+        Ok((w, h, rgb))
+    }
+
     /// PNG of the whole screen.
     pub fn screenshot(&self) -> Result<Vec<u8>, String> {
         let img = self

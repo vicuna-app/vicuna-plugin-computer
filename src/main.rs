@@ -3,6 +3,7 @@
 //! prints the registry for humans.
 
 mod display;
+mod frames;
 mod state;
 mod x;
 
@@ -42,6 +43,7 @@ fn main() {
 }
 
 fn mcp_loop() {
+    frames::spawn();
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines() {

@@ -1,0 +1,153 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; height: 100%; background: var(--bg, #fff); color: var(--text, #222);
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border, #ddd); }
+  select { flex: 1; min-width: 0; background: var(--card, transparent); color: inherit;
+    border: 1px solid var(--border-2, #ccc); border-radius: 6px; padding: 4px 6px; font: inherit; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint, #aaa); flex: none; }
+  .dot.live { background: var(--ok, #2a2); }
+  .dot.err { background: var(--danger, #c33); }
+  .meta { color: var(--text-dim, #777); font-size: 12px; padding: 6px 10px; display: flex; gap: 10px; flex-wrap: wrap; }
+  main { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; padding: 8px; }
+  img { width: 100%; height: auto; max-height: 100%; object-fit: contain; border: 1px solid var(--border, #ddd);
+    border-radius: 6px; background: #000; display: none; }
+  .empty { color: var(--text-dim, #777); text-align: center; margin-top: 40px; padding: 0 16px; }
+  code { background: var(--code-inline, rgba(127,127,127,.15)); padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <select id="pick" aria-label="Computer"></select>
+</header>
+<div class="meta"><span id="who"></span><span id="age"></span></div>
+<main>
+  <img id="screen" alt="Live view of the selected computer">
+  <div class="empty" id="empty">Loading…</div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let seq = 0;
+  const waiting = new Map();
+  function call(method, params) {
+    const id = ++seq;
+    parent.postMessage({ vicuna: 1, id, method, params: params || {} }, "*");
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      setTimeout(() => { if (waiting.delete(id)) reject(new Error("timeout")); }, 10000);
+    });
+  }
+  function applyTheme(t) {
+    if (!t || !t.vars) return;
+    for (const [k, v] of Object.entries(t.vars)) document.documentElement.style.setProperty(k, v);
+    document.documentElement.style.colorScheme = t.base === "dark" ? "dark" : "light";
+  }
+  window.addEventListener("message", (e) => {
+    if (e.source !== parent) return;
+    const d = e.data;
+    if (!d || d.vicuna !== 1) return;
+    if (d.event === "theme") return applyTheme(d.data);
+    const w = waiting.get(d.id);
+    if (!w) return;
+    waiting.delete(d.id);
+    d.error ? w.reject(new Error(d.error)) : w.resolve(d.result);
+  });
+
+  let computers = [];
+  let chosen = null;           // slug the user picked (null = first running)
+  let frame = null;
+  const visible = () => window.innerWidth > 0 && window.innerHeight > 0 && document.visibilityState !== "hidden";
+
+  function currentSlug() {
+    if (chosen && computers.some((c) => c.slug === chosen)) return chosen;
+    const run = computers.find((c) => c.running);
+    return (run || computers[0] || {}).slug || null;
+  }
+  function renderPicker() {
+    const sel = $("pick");
+    const want = currentSlug();
+    const opts = computers.map((c) => `${c.slug}|${c.name}|${c.running}`).join(",");
+    if (sel.dataset.opts !== opts) {
+      sel.dataset.opts = opts;
+      sel.innerHTML = "";
+      for (const c of computers) {
+        const o = document.createElement("option");
+        o.value = c.slug;
+        o.textContent = c.name + (c.running ? "" : " (stopped)");
+        sel.appendChild(o);
+      }
+    }
+    if (want) sel.value = want;
+    sel.disabled = computers.length === 0;
+  }
+  function ago(ms) {
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    return s < 2 ? "live" : s < 60 ? `updated ${s}s ago` : `updated ${Math.round(s / 60)}m ago`;
+  }
+  function render() {
+    renderPicker();
+    const slug = currentSlug();
+    const c = computers.find((x) => x.slug === slug);
+    const img = $("screen"), empty = $("empty"), dot = $("dot");
+    const show = (msg) => { img.style.display = "none"; empty.style.display = ""; empty.innerHTML = msg; };
+    $("who").textContent = c ? (c.holder ? `In use by session ${c.holder.slice(0, 8)}` : "Free") : "";
+    dot.className = "dot";
+    if (!computers.length) {
+      $("age").textContent = "";
+      return show("No computers yet. Ask the agent in a Work session with <b>Computer</b> enabled to create one.");
+    }
+    if (!c.running) {
+      $("age").textContent = "";
+      return show(`${c.name} is stopped. It starts when an agent uses it.`);
+    }
+    if (!frame || frame.computer !== slug) {
+      $("age").textContent = "";
+      return show("Waiting for the first frame… Frames stream while a Work session has <b>Computer</b> connected.");
+    }
+    if (frame.error) {
+      dot.className = "dot err";
+      $("age").textContent = "";
+      return show(`Can't capture ${c.name}: ${frame.error}`);
+    }
+    const stale = Date.now() - frame.at > 15000;
+    dot.className = stale ? "dot" : "dot live";
+    $("age").textContent = stale ? `${ago(frame.at)} · no session is streaming` : ago(frame.at);
+    const src = "data:image/jpeg;base64," + frame.jpeg;
+    if (img.dataset.at !== String(frame.at) || img.src !== src) { img.src = src; img.dataset.at = String(frame.at); }
+    img.style.display = "block";
+    empty.style.display = "none";
+  }
+
+  $("pick").addEventListener("change", (e) => { chosen = e.target.value; frame = null; watch(); render(); });
+
+  async function watch() {
+    if (!visible()) return;
+    try { await call("storage.set", { key: "watch", value: { computer: currentSlug() || "", at: Date.now() } }); } catch {}
+  }
+  async function poll() {
+    if (visible()) {
+      try {
+        const [list, f] = await Promise.all([call("storage.get", { key: "computers" }), call("storage.get", { key: "frame" })]);
+        computers = Array.isArray(list) ? list : [];
+        frame = f && typeof f === "object" ? f : null;
+      } catch {}
+      render();
+    }
+    setTimeout(poll, 1000);
+  }
+
+  call("getTheme").then(applyTheme).catch(() => {});
+  watch();
+  setInterval(watch, 4000);
+  poll();
+})();
+</script>
+</body>
+</html>

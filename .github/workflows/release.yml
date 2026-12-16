@@ -62,5 +62,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          cp vicuna-plugin.json computer.svg dist/
+          cp vicuna-plugin.json computer.svg screen.html dist/
           gh release create "$TAG" dist/* --title "$TAG" --notes "Computer plugin $TAG" || gh release upload "$TAG" dist/* --clobber

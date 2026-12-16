@@ -19,16 +19,25 @@ click, type into and screenshot. Linux only (x86_64, aarch64).
 Settings → Plugins → paste `vicuna-app/vicuna-plugin-computer` → approve the bundled
 binary → enable **Computer** in the MCP dialog for a Work session.
 
+## Live view
+
+Side panel **Computer** (Settings → Plugins → Computer chip, or the side panel's `+`): pick a
+computer and watch it at about 1 frame per second (640x400 JPEG). Plugin panels have no network
+access, so frames travel through the plugin's own storage: while the panel is visible it
+refreshes a `watch` key, and a session with Computer connected captures that screen and writes
+the frame. No frames are captured while nobody watches. View-only for now.
+
 ## Tools
 
 `computers`, `create_computer`, `rename_computer`, `delete_computer`, `use_computer`,
 `release_computer`, `stop_computer`, `launch`, `screenshot`, `click`, `move_mouse`, `drag`,
 `scroll`, `type_text`, `key` (xdotool-style combos such as `ctrl+s`), `windows`,
-`focus_window`, `close_window`. Actions take `screenshot_after: true` to return the result.
+`focus_window`, `move_window`, `close_window`. Actions take `screenshot_after: true` to return the result.
 
 ## Notes and limits
 
-- No window manager: windows have no title bars, so use `windows` / `focus_window` / `close_window`.
+- No window manager: windows have no title bars, so use `windows` / `focus_window` / `move_window` / `close_window`
+  (`windows` flags windows that are partly off screen).
 - Apps get the computer's own `HOME`, `XDG_RUNTIME_DIR` and no D-Bus session address, so
   single-instance apps don't jump onto your real desktop.
 - Apps run with your user's permissions, the same trust level as the agent's shell.
